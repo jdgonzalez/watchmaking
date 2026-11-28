@@ -44,6 +44,9 @@ movement into a case built for the discontinued Seiko 5M42 Kinetic caliber
   spacer ring. Parameters are at the top of the file: `outer_dia`,
   `bore_dia`, `ring_height`, `step_outer_dia`, `step_height`, `segments`.
   Run with `python3 make_ring_stl.py`, writes `spacer_ring.stl`.
+- `check_stl.py` — stdlib-only watertight check (edge manifoldness, winding,
+  positive volume). `make_ring_stl.py` runs it after writing the STL; run it
+  alone with `python3 check_stl.py spacer_ring.stl`.
 - `spacer_ring.stl` — output of the script at its current placeholder
   parameters. Visualization only, not a verified fit.
 - `README.md` — fuller usage notes and the measurement checklist.

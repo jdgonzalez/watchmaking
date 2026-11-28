@@ -11,25 +11,29 @@ movement's body passes through and rests inside.
 *** MEASURE YOUR CASE WITH CALIPERS AND EDIT THE VALUES BEFORE YOU    ***
 *** PRINT OR MACHINE ANYTHING.                                       ***
 
-Measurements you need to take off the real case (not the movement):
-  case_ledge_dia   - inner diameter of the step/ledge the movement
+Measurements you need to take off the real case (not the movement), and
+the variable each one goes into:
+  outer_dia        - inner diameter of the step/ledge the movement
                       holder currently sits on (where the OLD 5M42
                       holder registers against the case wall)
-  case_ledge_depth - how far down from the crystal seat that ledge sits
-  bore_clearance   - how much extra over the NH35's 27.4mm body you
-                      want for the bore (0.1-0.2mm is typical for a
-                      press/slip fit, not a worked one)
-  shim_height      - how much extra height you need under the NH35 to
+  bore_dia         - NH35 body diameter (27.4mm) plus the clearance you
+                      want (0.1-0.2mm is typical for a slip fit, not a
+                      worked one)
+  ring_height      - how much extra height you need under the NH35 to
                       bring its dial/hand stack back up to where the
                       crystal expects it (NH35 ~5.32mm vs 5M42 ~4.3mm
                       is roughly a ~1.0mm difference, but your actual
                       number depends on where the crystal sits in YOUR
                       case, which you should check with a stacked
                       mock-up, not trust this number blindly)
+  (ledge depth)    - how far down from the crystal seat that ledge sits.
+                      There is no variable for this. Use it with the
+                      dry-stack to decide ring_height + step_height.
 
 Edit the PARAMETERS block below, then run:
     python3 make_ring_stl.py
-This writes spacer_ring.stl in the same folder.
+This writes spacer_ring.stl in the same folder and runs the watertight
+check in check_stl.py on the result.
 """
 
 import struct
@@ -43,58 +47,54 @@ step_height    = 0.3    # mm - thickness of that lip, 0 to omit the step
 segments       = 128    # smoothness of the circle approximation
 # --------------------------------------------------------------------------------------
 
-def circle_pts(radius, z, n):
-    import math
-    return [(radius * math.cos(2*math.pi*i/n), radius * math.sin(2*math.pi*i/n), z) for i in range(n)]
-
-def ring_tris(r_outer, r_inner, z0, z1, n, outer_pts0=None, outer_pts1=None, inner_pts0=None, inner_pts1=None):
-    """Build a tube wall (outer cyl, inner cyl, top annulus, bottom annulus) between z0 and z1."""
-    tris = []
-    o0 = outer_pts0 or circle_pts(r_outer, z0, n)
-    o1 = outer_pts1 or circle_pts(r_outer, z1, n)
-    i0 = inner_pts0 or circle_pts(r_inner, z0, n)
-    i1 = inner_pts1 or circle_pts(r_inner, z1, n)
-    for k in range(n):
-        k2 = (k+1) % n
-        # outer wall
-        tris.append((o0[k], o0[k2], o1[k2]))
-        tris.append((o0[k], o1[k2], o1[k]))
-        # inner wall
-        tris.append((i0[k2], i0[k], i1[k]))
-        tris.append((i0[k2], i1[k], i1[k2]))
-        # top annulus
-        tris.append((o1[k], o1[k2], i1[k2]))
-        tris.append((o1[k], i1[k2], i1[k]))
-        # bottom annulus
-        tris.append((i0[k], i0[k2], o0[k2]))
-        tris.append((i0[k], o0[k2], o0[k]))
-    return tris
-
-def build_solid():
-    n = segments
+def profile():
+    """Closed cross-section of the ring as (radius, z) points, counter-clockwise
+    when viewed with radius on the x-axis and z up. Revolving this one profile
+    gives a single closed surface, so there are no internal or overlapping faces
+    where the lip meets the body."""
     r_out = outer_dia / 2.0
     r_bore = bore_dia / 2.0
     r_step = step_outer_dia / 2.0
-
-    z_base = 0.0
     z_mid = ring_height
     z_top = ring_height + step_height
 
-    tris = []
-    # main body: outer_dia OD, bore_dia ID, from z_base to z_mid
-    tris += ring_tris(r_out, r_bore, z_base, z_mid, n)
+    if not (0 < r_bore < r_out):
+        raise ValueError("bore_dia must be > 0 and smaller than outer_dia")
+    if ring_height <= 0:
+        raise ValueError("ring_height must be > 0")
 
+    pts = [(r_bore, 0.0), (r_out, 0.0), (r_out, z_mid)]
     if step_height > 0:
-        # upper lip: step_outer_dia OD, bore_dia ID, from z_mid to z_top
-        tris += ring_tris(r_step, r_bore, z_mid, z_top, n)
-        # exposed shoulder where OD steps down from r_out to r_step at z_mid
-        o_wide = circle_pts(r_out, z_mid, n)
-        o_narrow = circle_pts(r_step, z_mid, n)
-        for k in range(n):
-            k2 = (k+1) % n
-            tris.append((o_wide[k], o_wide[k2], o_narrow[k2]))
-            tris.append((o_wide[k], o_narrow[k2], o_narrow[k]))
+        if not (r_bore < r_step <= r_out):
+            raise ValueError("step_outer_dia must be > bore_dia and <= outer_dia")
+        if r_step < r_out:
+            pts.append((r_step, z_mid))   # shoulder where the OD steps in
+        pts.append((r_step, z_top))
+        pts.append((r_bore, z_top))
+    else:
+        pts.append((r_bore, z_mid))
+    return pts
 
+def build_solid():
+    """Revolve the profile around the z-axis. Every vertex is computed once and
+    shared by neighbouring faces, so the mesh is watertight and consistently
+    wound (normals point outward)."""
+    import math
+    n = segments
+    prof = profile()
+    m = len(prof)
+    cos_sin = [(math.cos(2*math.pi*k/n), math.sin(2*math.pi*k/n)) for k in range(n)]
+    grid = [[(r*c, r*s, z) for (c, s) in cos_sin] for (r, z) in prof]
+
+    tris = []
+    for j in range(m):
+        j2 = (j + 1) % m
+        for k in range(n):
+            k2 = (k + 1) % n
+            a, b = grid[j][k], grid[j][k2]
+            c, d = grid[j2][k2], grid[j2][k]
+            tris.append((a, b, c))
+            tris.append((a, c, d))
     return tris
 
 def write_stl_ascii(tris, path, name="spacer_ring"):
@@ -124,3 +124,12 @@ if __name__ == "__main__":
     print(f"Wrote {out_path} with {len(tris)} triangles")
     print(f"Params used: outer_dia={outer_dia}mm bore_dia={bore_dia}mm "
           f"ring_height={ring_height}mm step_outer_dia={step_outer_dia}mm step_height={step_height}mm")
+
+    from check_stl import check, read_ascii_stl
+    result = check(read_ascii_stl(out_path))
+    if result["ok"]:
+        print(f"Mesh check: PASS (watertight, volume {result['volume_mm3']:.3f} mm^3)")
+    else:
+        print(f"Mesh check: FAIL ({result['bad_edges']} bad edges, "
+              f"{result['bad_winding']} bad winding)")
+        raise SystemExit(1)

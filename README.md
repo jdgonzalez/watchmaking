@@ -47,18 +47,30 @@ twice.
 python3 make_ring_stl.py
 ```
 
-Generates `spacer_ring.stl` in the working directory. No dependencies beyond
-the Python 3 standard library.
+Generates `spacer_ring.stl` in the working directory, then checks that the
+mesh is watertight. No dependencies beyond the Python 3 standard library.
+
+To check any STL on its own:
+
+```bash
+python3 check_stl.py spacer_ring.stl
+```
+
+It fails if any edge is not shared by exactly two triangles, if the winding
+is inconsistent, or if the volume is not positive.
 
 ### Parameters (edit in the script)
 
 | Variable | Meaning |
 |---|---|
-| `outer_dia` | Case ledge inner diameter (what centers the ring in the case) |
-| `bore_dia` | Movement body diameter + clearance (NH35 is 27.4mm) |
-| `ring_height` | Shim thickness to make up the height difference |
+| `outer_dia` | Case ledge inner diameter (what centers the ring in the case). Measure it. |
+| `bore_dia` | Movement body diameter + clearance (NH35 is 27.4mm, add 0.1-0.2mm) |
+| `ring_height` | Shim thickness to make up the height difference. Confirm with a dry-stack. |
 | `step_outer_dia` / `step_height` | Optional lip to support a re-cut dial |
 | `segments` | Circle smoothness (triangle count) |
+
+The case ledge depth has no variable. Use it with the dry-stack to choose
+`ring_height` and `step_height`.
 
 ## License
 
